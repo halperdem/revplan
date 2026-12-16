@@ -1,4 +1,7 @@
-"""Exact MILP for reverse planning with optional semi-finished substitution (Section 3)."""
+"""Aggregate MILP for reverse planning with optional semi-finished substitution (Section 3.5 of the article).
+
+Constraint numbers in the comments refer to the article: (2) and (7)-(11).
+"""
 from __future__ import annotations
 import time
 from collections import Counter, defaultdict
@@ -11,7 +14,7 @@ from .data import Instance
 def solve(inst: Instance, lam: float = 1.0, fixed_x=None, time_limit: float = 600.0,
           mip_rel_gap: float = 1e-9, stock_weight: float = 1.0, procurement_cap: float | None = None,
           stock_floor: float | None = None) -> dict:
-    """max stock_weight*(sum v u + sum V w) - lam * sum v p  s.t. (1)-(6)
+    """max stock_weight*(sum v u + sum V w) - lam * sum v p  s.t. (2) and (7)-(11)
     [+ sum v p <= procurement_cap] [+ sum v u + sum V w >= stock_floor].
 
     Variables x | w | u; p = d - u is implicit. The base model is stock_weight = lam = 1.
@@ -30,17 +33,18 @@ def solve(inst: Instance, lam: float = 1.0, fixed_x=None, time_limit: float = 60
         lo.append(l); hi.append(h)
 
     add([(j, 1.0) for j in range(n)], inst.Q, inst.Q)                       # (2)
-    for k, (j, y) in enumerate(inst.pairs):                                 # (4)
+    for k, (j, y) in enumerate(inst.pairs):                                 # (8)
         add([(n + k, 1.0), (j, -1.0)], -np.inf, 0.0)
     by_y = defaultdict(list)
     for k, (j, y) in enumerate(inst.pairs):
         by_y[y].append(k)
-    for y, ks in by_y.items():                                              # (5)
+    for y, ks in by_y.items():                                              # (9)
         add([(n + k, 1.0) for k in ks], -np.inf, inst.Ys[y])
     by_j = defaultdict(list)
     for k, (j, y) in enumerate(inst.pairs):
         by_j[j].append((k, y))
-    for j, lst in by_j.items():                                             # (6), shared components only
+    for j, lst in by_j.items():                                             # (10), only for components shared by two or more fitting assemblies;
+        # for the others (10) follows from (8) and the definition of F_j
         if len(lst) < 2:
             continue
         cnt = Counter(i for _, y in lst for i in np.flatnonzero(inst.Bm[y]))
@@ -60,11 +64,11 @@ def solve(inst: Instance, lam: float = 1.0, fixed_x=None, time_limit: float = 60
     for k, (j, y) in enumerate(inst.pairs):
         for i in np.flatnonzero(inst.Bm[y]):
             dent[i].append((n + k, inst.Bm[y][i]))
-    for i in range(m):                                                      # u_i <= d_i (net requirement)
+    for i in range(m):                                                      # (7): u_i <= d_i, so p_i = d_i - u_i >= 0
         add([(n + P + i, 1.0)] + dent[i], -np.inf, 0.0)
     M = coo_matrix((vals, (rows, cols)), shape=(len(lo), n + P + m)).tocsc()
     lb = np.zeros(n + P + m)
-    ub = np.r_[np.full(n + P, inst.Q), inst.s]                              # (3)
+    ub = np.r_[np.full(n + P, inst.Q), inst.s]                              # bounds of (11), and u_i <= s_i
     if fixed_x is not None:
         lb[:n] = fixed_x; ub[:n] = fixed_x
     t = time.perf_counter()

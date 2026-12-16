@@ -20,8 +20,8 @@ def _as_int(v, what):
 def check_assignment(inst: Instance, x, w: dict, tol: float = 1e-9) -> None:
     """Raise ValueError if a plan or assembly assignment is not a feasible integer solution.
 
-    Checks integrality, finiteness and sign of every x_j and w_jy, constraint (2) sum x = Q, (4) w_jy <= x_j,
-    (5) sum_j w_jy <= S_y, and BOM containment for every component of every model (not only shared ones),
+    Checks integrality, finiteness and sign of every x_j and w_jy, constraint (2) sum x = Q, (8) w_jy <= x_j,
+    (9) sum_j w_jy <= S_y (numbers as in the article), and BOM containment for every component of every model (not only shared ones),
     independently of the MILP.
     """
     x = np.asarray(x, dtype=object).ravel()
@@ -37,12 +37,12 @@ def check_assignment(inst: Instance, x, w: dict, tol: float = 1e-9) -> None:
         if (j, y) not in pairs:
             raise ValueError(f"assembly {y} does not fit model index {j}")
         if k > xi[j]:
-            raise ValueError(f"constraint (4) violated for {(j, y)}")
+            raise ValueError(f"constraint (8) violated for {(j, y)}")
         used[y] = used.get(y, 0) + k
         load[j] = load.get(j, 0) + inst.Bm[y] * k
     for y, k in used.items():
         if k > inst.Ys[y] + tol:
-            raise ValueError(f"constraint (5) violated for {y}")
+            raise ValueError(f"constraint (9) violated for {y}")
     for j, l in load.items():
         if np.any(l > inst.A[:, j] * xi[j] + tol):
             raise ValueError(f"containment violated for model {inst.pool[j]}")
@@ -51,6 +51,7 @@ def check_assignment(inst: Instance, x, w: dict, tol: float = 1e-9) -> None:
 CORE_MODULES = ("data.py", "model.py", "heuristics.py")
 EXTRA_MODULES = CORE_MODULES + ("kits.py", "extra.py", "netting.py", "stage_a.py", "experiment.py")
 STAGE_A_MODULES = CORE_MODULES + ("kits.py", "stage_a.py", "netting.py")
+STRESS_SEEDED_MODULES = CORE_MODULES + ("experiment.py", "stress_seeded.py")
 
 
 def fingerprint(scope: str = "core") -> str:
@@ -58,12 +59,14 @@ def fingerprint(scope: str = "core") -> str:
 
     scope "core": results of experiment.py (data.py, model.py, heuristics.py);
     scope "extra": results of extra.py, which also depend on kits.py and extra.py;
-    scope "stage_a": results of stage_a.py (core modules, kits.py, stage_a.py and netting.py).
+    scope "stage_a": results of stage_a.py (core modules, kits.py, stage_a.py and netting.py);
+    scope "stress_seeded": results of stress_seeded.py (core modules, experiment.py, stress_seeded.py).
     """
     import hashlib
     h = hashlib.sha256()
     src = Path(__file__).resolve().parent
-    mods = {"core": CORE_MODULES, "extra": EXTRA_MODULES, "stage_a": STAGE_A_MODULES}[scope]
+    mods = {"core": CORE_MODULES, "extra": EXTRA_MODULES, "stage_a": STAGE_A_MODULES,
+            "stress_seeded": STRESS_SEEDED_MODULES}[scope]
     files = sorted(DATA_DIR.glob("*.csv")) + [src / f for f in mods]
     for f in files:
         h.update(f.name.encode()); h.update(f.read_bytes().replace(b"\r\n", b"\n"))

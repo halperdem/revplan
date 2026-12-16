@@ -2,10 +2,10 @@
 
 Stage B (main case): stock left after the remaining frozen programme (data.load default "residual").
 
-python -m revplan.experiment deterministic   # MILP + greedy + programme-proportional mix, 36 scenarios x 2 models, lambda, valuation date
-python -m revplan.experiment pareto            # stock use vs procurement front (epsilon-constraint)
-python -m revplan.experiment ga --workers 2  # GA + greedy-seeded GA, 12 base-stock scenarios x 30 runs
-python -m revplan.experiment ga-history       # re-run all GA seeds, full convergence traces, reproduction check
+python -m revplan.experiment deterministic    # MILP, greedy and proportional mix; 36 scenarios x 2 models, lambda, valuation date
+python -m revplan.experiment pareto           # stock use vs procurement front (epsilon-constraint)
+python -m revplan.experiment ga --workers 2   # GA and greedy-seeded GA, 12 base-stock scenarios x 30 runs
+python -m revplan.experiment ga-history       # re-runs all GA seeds: convergence traces and reproduction check
 """
 from __future__ import annotations
 import argparse
@@ -69,7 +69,7 @@ def run_deterministic(out: Path = RESULTS):
                     pev["min_procurement_at_same_stock_use"] = eP["procurement"]
                     pev["max_stock_use_at_same_procurement"] = eU["stock_used"] + eU["assembly_value_used"]
                     pev["dominance_status"] = [dP["status"], dU["status"]]
-                    # the two witness plans themselves, so that verify can recompute them
+                    # store both witness plans for verify.py
                     pev["dominance_plans"] = {
                         name: dict(mix=_mix(inst, s_["x"]), assemblies=_w_list(inst, s_["w"]), stock_used=e_["stock_used"] + e_["assembly_value_used"],
                                    procurement=e_["procurement"], status=s_["status"], mip_gap=s_["mip_gap"])

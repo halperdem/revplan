@@ -18,6 +18,9 @@ Writes results/verification.json. Each check recomputes from the data and the st
  10. plant data: residual stock never exceeds gross stock;
  11. GA convergence traces: present, made with the same data and code, all runs reproduced, each trace
      ends at the stored value and has generations + 1 entries; 24 GA runs re-run from seed with the current code.
+ 12. greedy-seeded GA on the stressed residual stocks (stress_seeded.py): 40 instances re-solved, greedy
+     plans recomputed, all 1,200 runs re-evaluated and checked to lie between the greedy plan and the optimum,
+     group summary recomputed, first run of every instance re-run from its seed.
 Every stored result must carry the fingerprint of the current data and code. Any missing file or failed check
 makes the program exit with status 1.
 """
@@ -53,6 +56,19 @@ def load_plan(inst, mix: dict, assemblies=()):
         w[(idx[p], y)] = k
     checks.check_assignment(inst, x, w)                     # validates the raw values
     return x.astype(int), {key: int(k) for key, k in w.items()}
+
+
+def stored_vector(raw, n: int, total: int) -> np.ndarray:
+    """Validate a stored production vector before use: a list of n finite non-negative integers summing to total.
+
+    Values such as 4.5, NaN, strings or booleans raise ValueError instead of being converted silently.
+    """
+    if not isinstance(raw, list) or len(raw) != n:
+        raise ValueError("production vector has the wrong type or length")
+    x = np.array([checks._as_int(v, "x") for v in raw], dtype=int)
+    if int(x.sum()) != total:
+        raise ValueError(f"production vector has {int(x.sum())} units, expected {total}")
+    return x
 
 
 def _close(a, b, rel=1e-9):
@@ -140,7 +156,7 @@ def check_unit_level(ds, det, fronts, failures: list) -> dict:
     """Unit-level validity of the aggregate model on the case data (kits.py).
 
     (a) In every instance the full set of fitting assemblies of each model fits into one unit, so the aggregate
-    model is exact (Proposition in kits.py); (b) the exact kit formulation reproduces every stored weighted optimum
+    model is exact (Proposition 1, kits.py); (b) the exact kit formulation reproduces every stored weighted optimum
     with assemblies; (c) every stored assignment (MILP, greedy, lambda variants, front points) can be dispatched
     to individual units.
     """
@@ -222,6 +238,54 @@ def check_extra(out: Path, failures: list, sample_reruns: bool = True) -> dict:
     if rep["differs"]:
         failures.append(f"extra analyses not reproduced: {rep['differs']}")
     return dict(extra_analyses=rep)
+
+
+def check_stress_seeded(out: Path, failures: list, sample_reruns: bool = True) -> dict:
+    """Greedy-seeded GA on the stressed residual stocks (stress_seeded.py): fingerprint, 40 instances x 30 runs,
+    optimum and greedy plan recomputed, every run re-evaluated and bounded by greedy and optimum, summary
+    recomputed, and the first run of every instance re-run from its seed."""
+    from . import stress_seeded as ss
+    f = out / "extra" / "stress_seeded.json"
+    if not f.exists():
+        failures.append("missing file extra/stress_seeded.json")
+        return {}
+    rec = json.loads(f.read_text())
+    if rec.get("fingerprint") != checks.fingerprint("stress_seeded"):
+        failures.append("stress_seeded.json: fingerprint differs from current data/code")
+    rows = {(r["pool"], r["Q"], r["family"], r["rep"]): r for r in rec["results"]["instances"]}
+    n_inst, n_runs, val_ok, bounds_ok, opt_ok, rerun_ok = 0, 0, 0, 0, 0, []
+    for key, inst in ss.instances():
+        r = rows.get(key)
+        if r is None:
+            failures.append(f"stress_seeded: instance {key} missing"); continue
+        n_inst += 1
+        sol = model.solve(inst); e = data.evaluate(inst, sol["x"], sol["w"])
+        gx, gw = heuristics.greedy(inst); zg = data.evaluate(inst, gx, gw)["Z"]
+        opt_ok += _close(e["Z"], r["Z_opt"], 1e-6) and _close(zg, r["Z_greedy"], 1e-9)
+        dec = heuristics.Decoder(inst)
+        tol = 1e-9 * r["scale"]
+        for run in r["runs"]:
+            n_runs += 1
+            try:
+                z = float(dec.score(stored_vector(run["x"], len(inst.pool), inst.Q))[0])
+            except ValueError:
+                z = float("nan")
+            val_ok += _close(z, run["Z"])
+            bounds_ok += (r["Z_greedy"] - tol <= run["Z"] <= r["Z_opt"] + tol)
+        if sample_reruns:
+            g = heuristics.ga(inst, r["runs"][0]["seed"], seed_x=gx)
+            rerun_ok.append(_close(g["Z"], r["runs"][0]["Z"]) and [int(v) for v in g["x"]] == r["runs"][0]["x"]
+                            and g["generations"] == r["runs"][0]["generations"])
+    summary_ok = _same(ss.summarise(list(rows.values())), rec["results"]["summary"], rel=1e-9)
+    rep = dict(instances=n_inst, runs=n_runs, optimum_and_greedy_recomputed=int(opt_ok), runs_value_matches=int(val_ok),
+               runs_between_greedy_and_optimum=int(bounds_ok), summary_recomputed=bool(summary_ok))
+    if sample_reruns:
+        rep.update(reruns_checked=len(rerun_ok), reruns_reproduced=int(sum(rerun_ok)))
+    expected_runs = len(ss.CASES) * len(ss.FAMILIES) * ss.N_INSTANCES * ss.RUNS
+    if not (n_inst == expected_runs // ss.RUNS and n_runs == expected_runs and opt_ok == n_inst and val_ok == n_runs
+            and bounds_ok == n_runs and summary_ok and (not sample_reruns or all(rerun_ok))):
+        failures.append("stress_seeded: check failed")
+    return dict(stress_seeded=rep)
 
 
 EXPECTED = dict(plans=144, greedy=72, proportional=72, allocation=24, ga_runs=720, front_points=105, ga_scenarios=12,
@@ -414,6 +478,7 @@ def main(out: Path = RESULTS, sample_reruns: bool = True, resolve: bool = False)
         rep.update(check_unit_level(ds, det, fronts, failures))
 
     rep.update(check_extra(out, failures, sample_reruns))
+    rep.update(check_stress_seeded(out, failures, sample_reruns))
     rep.update(check_stage_a(out, failures))
     rep.update(check_release_data(failures))
 

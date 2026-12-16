@@ -1,7 +1,7 @@
 """Stage A: programme design on the gross stock (before the remaining frozen programme is served).
 
 The remaining programme (Q = all programme units, every programme model in the pool) is re-optimised with the
-exact kit formulation (kits.py) under mix-flexibility bands  floor(q_j / f) <= x_j <= ceil(q_j * f),  where q_j
+exact kit formulation (kits.py) under the mix-flexibility band (6) of the article,  floor(q_j / f) <= x_j <= ceil(q_j * f),  where q_j
 is the programme volume of model j. f = 1 reproduces the actual programme; f = None removes the band. Each case
 is solved with and without stocked assemblies, with the assembly stock scaled (availability), and with one
 assembly type at a time removed (leave-one-type-out).

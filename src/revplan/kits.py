@@ -1,16 +1,17 @@
 """Unit-level (kit) formulation of reverse planning and per-unit dispatch of assembly assignments.
 
-The aggregate model in model.py limits assembly use per model in total (constraints (4)-(6)). In general this is
+The aggregate model in model.py limits assembly use per model in total (constraints (8)-(10) of the article). In general this is
 a relaxation: three assemblies AB, AC and BC can be counted against two products that each need A, B and C once,
-although no single product can take two of them (see tests). The kit formulation below is exact in general.
+although no single product can take two of them (example in tests/test_revplan.py). The kit formulation below,
+(1)-(5) of the article, is exact in general.
 
-A kit of model j is a set K of fitting assemblies that can be installed together in ONE unit:
+A kit of model j is a set K of fitting assemblies that can be installed together in one unit:
     sum_{y in K} b_iy <= a_ij  for every component i.
 z_jK counts the units of model j built with exactly kit K. Then x_j = sum_K z_jK and w_jy = sum_{K contains y} z_jK.
 
-Proposition (used for the case study). If, for every model j, the set of all fitting assemblies F_j is itself a
+Proposition 1 of the article (used for the case study). If, for every model j, the set of all fitting assemblies F_j is itself a
 kit, every subset of F_j is a kit, and any (x, w) with w_jy <= x_j can be dispatched unit by unit (give assembly y
-to units 1..w_jy). The aggregate model is then exact and constraint (6) is implied. `all_fitting_sets_are_kits`
+to units 1..w_jy). The aggregate model is then exact and constraint (10) is implied. `all_fitting_sets_are_kits`
 checks the condition; `dispatch` constructs a unit-level assignment for any given (x, w) or proves none exists.
 """
 from __future__ import annotations
@@ -125,9 +126,8 @@ def solve(inst: Instance, lam: float = 1.0, stock_weight: float = 1.0, x_ub=None
 def dispatch(inst: Instance, x, w: dict):
     """Assign assemblies to individual units. Returns {model index: [kit per unit]} or None if impossible.
 
-    Solved exactly per model as a small integer feasibility problem over kit counts. EVERY fitting assembly of
-    the model is fixed to its stored count (zero when unused), so the dispatch reproduces w exactly; the result
-    is then re-checked by check_dispatch.
+    Solved per model as a small integer feasibility problem over kit counts. Every fitting assembly of the model
+    is fixed to its count in w (zero when unused); the result is re-checked by check_dispatch.
     """
     pairs = set(inst.pairs)
     if any((j, y) not in pairs or k < 0 for (j, y), k in w.items()):

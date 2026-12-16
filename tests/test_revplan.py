@@ -1,5 +1,6 @@
 """Small synthetic checks of the model and heuristics (python -m pytest tests)."""
 import itertools
+import os
 import numpy as np
 from revplan import data, model, heuristics, checks
 
@@ -10,11 +11,10 @@ def needs_data(fn):
     """Tests on the confidential plant data run only where the data folder is present."""
     def wrapper():
         if not HAVE_DATA:
-            try:
+            if "PYTEST_CURRENT_TEST" in os.environ:          # running under pytest
                 import pytest
                 pytest.skip("industrial data not available")
-            except ImportError:
-                print("skipped", fn.__name__, "(industrial data not available)"); return "skipped"
+            print("skipped", fn.__name__, "(industrial data not available)"); return "skipped"
         return fn()
     wrapper.__name__ = fn.__name__
     return wrapper
@@ -238,7 +238,7 @@ def test_netting_rules_and_allocation():
 
 
 def counterexample():
-    """Reviewer's example: each product needs A, B, C once; stock holds one AB, one AC and one BC assembly."""
+    """Each product needs A, B and C once; the stock holds one AB, one AC and one BC assembly."""
     return data.Dataset(
         products=["P"], programme={"P": 1}, bom={"P": {"A": 1, "B": 1, "C": 1}},
         stock={"A": 0, "B": 0, "C": 0}, values={"unit_value": {"A": 1.0, "B": 1.0, "C": 1.0}},
@@ -316,6 +316,30 @@ def test_verified_pairs_netting():
     _, r_ver = netting.dataset(pairs="verified")
     # fewer allocations leave at least as many assemblies in stock
     assert all(r_ver.assembly_stock[y] >= r_plan.assembly_stock[y] for y in r_plan.assembly_stock)
+
+def test_stored_vector_rejects_corrupted_records():
+    from revplan.verify import stored_vector
+    assert list(stored_vector([4, 3, 0], 3, 7)) == [4, 3, 0]
+    for bad in ([4.5, 3, 0], [4, 3], [4, 3, -1], [4, 3, float("nan")], [4, "3", 0], [True, 3, 3], [4, 3, 1], (4, 3, 0)):
+        try:
+            stored_vector(bad, 3, 7)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad!r}")
+
+
+def test_signflip_p_is_never_zero():
+    from revplan.analysis import signflip_p
+    p = signflip_p([1.0] * 21, draws=20_000)
+    assert 0 < p <= 2 / 20_001
+    assert signflip_p([1.0] * 10) == 2 / 2 ** 10              # exact branch unchanged
+
+
+def test_holm_uses_full_precision():
+    from revplan.analysis import _holm
+    assert _holm([0.01, 0.04, 0.03]) == [0.03, 0.06, 0.06]
+    assert _holm([0.00123456, 0.5])[0] == 2 * 0.00123456
+
 
 if __name__ == "__main__":
     for name, fn in list(globals().items()):

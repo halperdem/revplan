@@ -50,7 +50,12 @@ def wilcoxon_p(d):
 
 
 def signflip_p(d, draws: int = 200_000, seed: int = 20261022):
-    """Two-sided sign-flip permutation test of the mean of the non-zero differences (exact up to 20 of them)."""
+    """Two-sided sign-flip permutation test of the mean of the non-zero differences.
+
+    Exact (all 2^n sign assignments) up to n = 20 non-zero differences; above that, estimated from random sign
+    assignments as (b + 1) / (B + 1), b being the number of the B draws at least as extreme as the observed sum,
+    so that the estimate is never zero (Phipson and Smyth 2010).
+    """
     d = np.asarray(d, dtype=float); d = d[d != 0]
     n = len(d)
     if n == 0:
@@ -58,9 +63,10 @@ def signflip_p(d, draws: int = 200_000, seed: int = 20261022):
     obs = abs(d.sum())
     if n <= 20:
         signs = ((np.arange(2 ** n)[:, None] >> np.arange(n)) & 1) * 2 - 1
-    else:
-        signs = np.random.default_rng(seed).choice([-1, 1], size=(draws, n))
-    return float(np.mean(np.abs(signs @ d) >= obs - 1e-12))
+        return float(np.mean(np.abs(signs @ d) >= obs - 1e-12))
+    signs = np.random.default_rng(seed).choice([-1, 1], size=(draws, n))
+    b = int(np.sum(np.abs(signs @ d) >= obs - 1e-12))
+    return (b + 1) / (draws + 1)
 
 
 def gap(opt, z):
@@ -70,10 +76,15 @@ def gap(opt, z):
 
 
 def _holm(ps):
+    """Holm (1979) step-down adjusted p-values, in the original order, at full precision."""
     order = sorted(range(len(ps)), key=lambda i: ps[i]); adj = [0.0] * len(ps); running = 0.0
     for rank, i in enumerate(order):
-        running = max(running, min(1.0, (len(ps) - rank) * ps[i])); adj[i] = float("%.3g" % running)
+        running = max(running, min(1.0, (len(ps) - rank) * ps[i])); adj[i] = running
     return adj
+
+
+def _sig3(p):
+    return float("%.3g" % p)
 
 
 def stage_b_tables(res, D, G):
@@ -105,15 +116,17 @@ def stage_b_tables(res, D, G):
                         f"{tag}_worst_gap_pct": round(gap(opt, zs.min()), 5),
                         f"{tag}_runs_at_optimum": int(np.sum(np.abs(zs - opt["Z"]) <= TOL * scale(opt))),
                         f"{tag}_runs_better_than_greedy": int(np.sum(d > 0)), f"{tag}_runs_worse_than_greedy": int(np.sum(d < 0)),
-                        f"{tag}_wilcoxon_p": float("%.3g" % wilcoxon_p(d)), f"{tag}_signflip_p": float("%.3g" % signflip_p(d)),
+                        f"{tag}_wilcoxon_p": wilcoxon_p(d), f"{tag}_signflip_p": signflip_p(d),
                         f"{tag}_mean_seconds": round(st.mean(x["seconds"] for x in g["runs"][v]), 2),
                         f"{tag}_mean_generations": round(st.mean(x["generations"] for x in g["runs"][v])),
                         f"{tag}_mean_evaluations": round(st.mean(x["evaluations"] for x in g["runs"][v]))})
         rows.append(row)
-    for tag in ("GA", "GAseeded"):                    # Holm adjustment over the twelve scenarios
+    for tag in ("GA", "GAseeded"):                    # Holm adjustment over the twelve scenarios, rounded only for output
         for test in ("wilcoxon", "signflip"):
             for r, a in zip(rows, _holm([r[f"{tag}_{test}_p"] for r in rows])):
-                r[f"{tag}_{test}_p_holm"] = a
+                r[f"{tag}_{test}_p_holm"] = _sig3(a)
+            for r in rows:
+                r[f"{tag}_{test}_p"] = _sig3(r[f"{tag}_{test}_p"])
     if rows:
         with open(res / "table_methods.csv", "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)

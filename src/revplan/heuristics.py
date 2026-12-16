@@ -1,4 +1,4 @@
-"""Greedy rule, assembly allocation decoder and genetic algorithms (Section 4)."""
+"""Greedy rule, assembly allocation decoder and genetic algorithms (Sections 4.3-4.4 of the article)."""
 from __future__ import annotations
 import time
 from collections import Counter, defaultdict

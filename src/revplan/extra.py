@@ -5,11 +5,15 @@ All exact solves use the unit-level kit formulation (kits.py), which equals the 
 Assembly-related analyses (recognition vs. re-mixing, availability, leave-one-type-out) belong to Stage A
 (stage_a.py), because the programme consumes almost all stocked assemblies.
 Outputs: results/extra/<name>.json
-  sales_caps     per-model upper bounds from the remaining programme (its full volume, and half of it)
-  valuation      valuation-date and imputation checks
-  composition    changes in stock composition: high-value components +-50%, 20 random perturbations
-  ga_stats       absolute GA gaps, procurement differences and 95% confidence intervals from the stored runs
-  ga_budget      (optional, not in "all") both GA variants with an equal budget and population diversity
+  sales_caps           per-model upper bounds from the remaining programme (its full volume, and half of it)
+  valuation            valuation-date and imputation checks
+  composition          changes in stock composition: high-value components +-50%, 20 random perturbations
+  ga_stats             absolute GA gaps, procurement differences and 95% confidence intervals from the stored runs
+  netting_sensitivity  key results under the other netting rules and stock corrections
+  plans_report         plan reports at part level (results/extra/plans/)
+  composition_limits   stressed residual stocks on which the simple rules lose
+  pair_diagnostics     plan pairs that the containment rule does not infer
+  ga_budget            (optional, not in "all") both GA variants with an equal budget and population diversity
 """
 from __future__ import annotations
 import argparse
@@ -280,8 +284,8 @@ def ga_budget_summary(parts_dir, runs: int = 30, out=None):
     return rows
 
 
-# ga_budget (equal-budget GA with diversity) is kept for reference but not part of "all": in Stage B the greedy plan is
-# optimal in every scenario, so a greedy-seeded GA starts at the optimum and the comparison has no content.
+# ga_budget is not part of "all": on the base residual stock the greedy plan is already optimal, so the
+# greedy-seeded GA starts at the optimum.
 # ------------------------------------------------------------------ netting rules and stock corrections
 NETTING_VARIANTS = [("bs_entry", (), "plan"), ("bo_entry", (), "plan"), ("bs_exit", (), "plan"),
                     ("bs_entry", ("unposted_backflush",), "plan"), ("bs_entry", (), "verified")]
